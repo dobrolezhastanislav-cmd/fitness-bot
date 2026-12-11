@@ -236,23 +236,20 @@ async def _notify_coaches(context, client: dict, cls: dict, action: str, sub_lin
 # ── Pause mode ───────────────────────────────────────────────────────────────
 # Studio temporarily closed (no premises). Enabled via the PAUSE_MODE env var
 # (Railway); overrides VACATION_MODE. See config.py.
-# Registration, cancellation, schedule and pricelist answer with a text;
-# profile, rules, Instagram and all coach features keep working.
+# Registration, cancellation, schedule, pricelist and the first-contact greeting
+# answer with the pause poster (text as its caption; text only if the file is
+# missing). Profile, rules, Instagram and all coach features keep working.
+# The poster itself says "we are paused, we will write here when we reopen",
+# so the captions only add what is specific to the button.
 
-PAUSE_REGISTER_TEXT = (
-    "Студія тимчасово не працює — ми шукаємо нове приміщення 🏠\n"
-    "Запису на заняття поки немає. Щойно відкриємось — напишемо тобі тут."
-)
-PAUSE_CANCEL_TEXT = (
-    "Скасовувати нічого — студія тимчасово не працює, занять поки немає.\n"
-    "Щойно відкриємось — напишемо тобі тут."
-)
+PAUSE_REGISTER_TEXT = "Студія на паузі — запису на заняття поки немає."
+PAUSE_CANCEL_TEXT = "Скасовувати нічого — студія на паузі, занять поки немає."
 PAUSE_SCHEDULE_TEXT = (
-    "Розкладу поки немає — студія на паузі, ми шукаємо нове приміщення 🏠\n"
-    "Новий розклад з'явиться тут, щойно відкриємось."
+    "Студія на паузі — розкладу поки немає. "
+    "Новий з'явиться тут, щойно відкриємось."
 )
 PAUSE_PRICELIST_TEXT = (
-    "Прайс зараз неактуальний — студія на паузі.\n"
+    "Студія на паузі — прайс зараз неактуальний. "
     "Оновимо його, щойно відкриємось."
 )
 PAUSE_PROFILE_NO_SUB_TEXT = "студія на паузі, абонементи зараз не діють"
@@ -263,6 +260,19 @@ PAUSE_GREETING_TEXT = (
     "просто надішліть свій номер у відповіді."
 )
 PAUSE_CONTACT_THANKS_TEXT = "Дякую! Ми напишемо, щойно студія знову відкриється 😊"
+
+async def _pause_reply(update: Update, text: str, reply_markup=None) -> None:
+    """Send the pause poster with `text` as caption; text only if the file is missing."""
+    path = config.PAUSE_POSTER_FILE
+    if path and os.path.isfile(path):
+        with open(path, "rb") as f:
+            await update.message.reply_photo(
+                f, caption=text, reply_markup=reply_markup, do_quote=False
+            )
+        return
+    logger.warning("Pause poster not found at %s", path)
+    await update.message.reply_text(text, reply_markup=reply_markup, do_quote=False)
+
 
 _PAUSE_REPLIES = {
     BTN_REGISTER: PAUSE_REGISTER_TEXT,
@@ -288,7 +298,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     if config.PAUSE_MODE and text in _PAUSE_REPLIES:
         # Unknown users only have the schedule / pricelist buttons.
         if client or is_coach_user or text in (BTN_SCHEDULE, BTN_PRICELIST):
-            await update.message.reply_text(_PAUSE_REPLIES[text], do_quote=False)
+            await _pause_reply(update, _PAUSE_REPLIES[text])
             return
 
     if not client and not is_coach_user:
@@ -408,9 +418,7 @@ async def _handle_unknown_user(update: Update, context: ContextTypes.DEFAULT_TYP
     context.user_data["greeted"] = True
     contact_keyboard = _unknown_user_keyboard()
     if config.PAUSE_MODE:
-        await update.message.reply_text(
-            PAUSE_GREETING_TEXT, reply_markup=contact_keyboard, do_quote=False
-        )
+        await _pause_reply(update, PAUSE_GREETING_TEXT, reply_markup=contact_keyboard)
         return
     await update.message.reply_text(
         "Добрий день! Схоже, Ви не являєтеся відвідувачем нашої студії або у нас не зафіксований Ваш контакт. "
