@@ -23,6 +23,7 @@ PRICELIST_FILES: list = []
 TIMEZONE: str = "Europe/Kiev"
 VACATION_MODE: bool = False
 VACATION_POSTER_FILE: str = ""
+PAUSE_MODE: bool = False
 
 _TRUTHY = {"yes", "true", "1", "y", "так", "on", "✓", "✔"}
 
@@ -30,7 +31,7 @@ _TRUTHY = {"yes", "true", "1", "y", "так", "on", "✓", "✔"}
 def load_config() -> dict:
     global BOT_TOKEN, OWNER_TG_ID, COACH_TG_IDS, SPREADSHEET_ID
     global CREDENTIALS_PATH, INSTAGRAM_URL, SCHEDULE_FILE, RULES_FILES, PRICELIST_FILES, TIMEZONE
-    global VACATION_MODE, VACATION_POSTER_FILE
+    global VACATION_MODE, VACATION_POSTER_FILE, PAUSE_MODE
 
     BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
     if not BOT_TOKEN:
@@ -82,6 +83,17 @@ def load_config() -> dict:
         VACATION_MODE = bool(data.get("vacation_mode", False))
     VACATION_POSTER_FILE = str(BASE_DIR / data.get("vacation_poster_file", "files/vacation_poster.jpg"))
     _log.getLogger(__name__).info("VACATION_MODE: %s (from env: %r)", VACATION_MODE, vacation_env)
+
+    # Pause mode — studio temporarily closed (no premises). Set PAUSE_MODE=true in
+    # Railway variables (or .env) to enable. Takes precedence over VACATION_MODE.
+    pause_env = os.getenv("PAUSE_MODE", "").strip().lower()
+    if pause_env:
+        PAUSE_MODE = pause_env in _TRUTHY
+    else:
+        PAUSE_MODE = bool(data.get("pause_mode", False))
+    if PAUSE_MODE:
+        VACATION_MODE = False
+    _log.getLogger(__name__).info("PAUSE_MODE: %s (from env: %r)", PAUSE_MODE, pause_env)
 
     if not SPREADSHEET_ID or SPREADSHEET_ID == "your-google-spreadsheet-id-here":
         raise ValueError(

@@ -233,6 +233,45 @@ async def _notify_coaches(context, client: dict, cls: dict, action: str, sub_lin
 
 # ── First contact (UC-1) ─────────────────────────────────────────────────────
 
+# ── Pause mode ───────────────────────────────────────────────────────────────
+# Studio temporarily closed (no premises). Enabled via the PAUSE_MODE env var
+# (Railway); overrides VACATION_MODE. See config.py.
+# Registration, cancellation, schedule and pricelist answer with a text;
+# profile, rules, Instagram and all coach features keep working.
+
+PAUSE_REGISTER_TEXT = (
+    "Студія тимчасово не працює — ми шукаємо нове приміщення 🏠\n"
+    "Запису на заняття поки немає. Щойно відкриємось — напишемо тобі тут."
+)
+PAUSE_CANCEL_TEXT = (
+    "Скасовувати нічого — студія тимчасово не працює, занять поки немає.\n"
+    "Щойно відкриємось — напишемо тобі тут."
+)
+PAUSE_SCHEDULE_TEXT = (
+    "Розкладу поки немає — студія на паузі, ми шукаємо нове приміщення 🏠\n"
+    "Новий розклад з'явиться тут, щойно відкриємось."
+)
+PAUSE_PRICELIST_TEXT = (
+    "Прайс зараз неактуальний — студія на паузі.\n"
+    "Оновимо його, щойно відкриємось."
+)
+PAUSE_PROFILE_NO_SUB_TEXT = "студія на паузі, абонементи зараз не діють"
+PAUSE_GREETING_TEXT = (
+    "Добрий день! Наша студія тимчасово не працює — ми шукаємо нове приміщення 🏠\n"
+    "Поділіться своїм номером телефону, і ми повідомимо Вас, щойно відкриємось. 🙏\n\n"
+    "Якщо кнопка не з'являється (наприклад, у веб‑версії Telegram), "
+    "просто надішліть свій номер у відповіді."
+)
+PAUSE_CONTACT_THANKS_TEXT = "Дякую! Ми напишемо, щойно студія знову відкриється 😊"
+
+_PAUSE_REPLIES = {
+    BTN_REGISTER: PAUSE_REGISTER_TEXT,
+    BTN_CANCEL: PAUSE_CANCEL_TEXT,
+    BTN_SCHEDULE: PAUSE_SCHEDULE_TEXT,
+    BTN_PRICELIST: PAUSE_PRICELIST_TEXT,
+}
+
+
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Entry point for every text message that isn't caught by other handlers."""
     user_id = update.effective_user.id
@@ -245,6 +284,12 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     # ── Check if client ─────────────────────────────────────────────────────
     client = sheets.get_client_by_telegram_id(user_id)
     is_coach_user = config.is_coach(user_id)
+
+    if config.PAUSE_MODE and text in _PAUSE_REPLIES:
+        # Unknown users only have the schedule / pricelist buttons.
+        if client or is_coach_user or text in (BTN_SCHEDULE, BTN_PRICELIST):
+            await update.message.reply_text(_PAUSE_REPLIES[text], do_quote=False)
+            return
 
     if not client and not is_coach_user:
         # Allow unknown users to view public info without registering
@@ -362,6 +407,11 @@ async def _handle_unknown_user(update: Update, context: ContextTypes.DEFAULT_TYP
     # shorter "buttons only" nudge instead of repeating it.
     context.user_data["greeted"] = True
     contact_keyboard = _unknown_user_keyboard()
+    if config.PAUSE_MODE:
+        await update.message.reply_text(
+            PAUSE_GREETING_TEXT, reply_markup=contact_keyboard, do_quote=False
+        )
+        return
     await update.message.reply_text(
         "Добрий день! Схоже, Ви не являєтеся відвідувачем нашої студії або у нас не зафіксований Ваш контакт. "
         "Поділіться своїм номером телефону і ми все владнаємо. 🙏\n\n"
@@ -412,7 +462,8 @@ async def handle_contact(
         verified = False
 
     await update.message.reply_text(
-        "Дякую. Чекате на зворотній зв'язок від Олі 😊",
+        PAUSE_CONTACT_THANKS_TEXT if config.PAUSE_MODE
+        else "Дякую. Чекате на зворотній зв'язок від Олі 😊",
         reply_markup=ReplyKeyboardMarkup(
             [[KeyboardButton("📱 Поділитися номером телефону", request_contact=True)]],
             resize_keyboard=True,
@@ -743,7 +794,12 @@ async def _show_my_info(
     last_visit = client.get("LastVisit", "—")
 
     category = sheets.get_active_subscription_category(client.get("ClientID", ""))
-    category_line = category if category else "в тебе зараз немає діючого абонементу"
+    if category:
+        category_line = category
+    elif config.PAUSE_MODE:
+        category_line = PAUSE_PROFILE_NO_SUB_TEXT
+    else:
+        category_line = "в тебе зараз немає діючого абонементу"
 
     # Build the message with client info
     msg = (
